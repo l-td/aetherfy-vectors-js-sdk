@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.5.1] - 2026-12-17
+
+### Fixed
+- **An error's `requestId` is now filled.** Every answer of the vector API and of the agent API carries its request id
+  in the `X-Request-Id` response header, and the error body repeats it. The SDK read a `requestId` key from the body
+  that no answer has, so `requestId` was `undefined` on every error, and most error classes could not have carried
+  one. It is now the answer's `X-Request-Id`, on every error of the vector client, the memory client and the agent
+  helper (`spawn`, `result`, `wait`, `cancel`, `send`, `receive`, `messages`, `agentUrl`, `agentUrls` and `payload`).
+  Quote it when you contact support. A request that got no answer (no connection, a timeout) has no id, and
+  `requestId` stays `undefined`. The agent error classes accept an optional `requestId`. `requestId` on
+  `AetherfyVectorsError` is no longer `readonly`, like `code`, and the `ErrorResponse` type no longer lists a
+  `requestId` field, which no body ever had.
+
 ## [1.5.0] - 2026-11-23
 
 Ships after 1.5.0, with messaging between running agents.
