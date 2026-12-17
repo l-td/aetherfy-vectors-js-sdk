@@ -7,11 +7,18 @@
  * API), but only when the body has that shape; the header does not depend on the
  * body. So the header is the one source, and nothing here reads the body for it.
  *
- * THE BODIES BELOW ARE THE WIRE SHAPES: vectordb's error envelope (with its
- * `details` and `documentation_url`) and the control plane's `{ detail: {...} }`
- * envelope. The header and the body carry the SAME id in each, and every test
- * asserts the error's id equals both, so a fixture whose two ids drifted apart
- * would fail on its own.
+ * THE BODIES BELOW FOLLOW THE SERVERS' CODE, written by hand from it and not
+ * captured from a running server: vectordb's envelope (`error` with `code`,
+ * `message`, `details`, `request_id`, `documentation_url`) from
+ * `backend/middleware/errorHandler.js` and `withRequestId` in
+ * `backend/utils/requestContext.js`, and the control plane's
+ * `{ detail: { code, message, request_id } }` from
+ * `api/middleware/request_id.py` and `shared/api_errors.py`. The header and the
+ * body carry the SAME id in each fixture, and every test asserts the error's id
+ * equals both, so a fixture whose two ids drifted apart would fail on its own.
+ * That a server always sends the two equal is that server's own guarantee (its
+ * request-id middleware and its tests); this SDK reads only the header and does
+ * not check it.
  *
  * Covered: the HTTP client (every status), the vector client and the memory
  * client over the real HTTP stack (nock), and the agent helper (spawn, reads,
@@ -131,8 +138,8 @@ describe('the HTTP client', () => {
   });
 
   it('the header is the source when the body names another id', async () => {
-    // That the two are always equal is the servers' own guarantee, pinned in
-    // their repositories and by the cross-repo tests.
+    // That the two are always equal is the servers' own guarantee (their
+    // request-id middleware and its tests), not something this SDK checks.
     const body = vectordbError('COLLECTION_NOT_FOUND');
     body.error.request_id = 'req_somebody_elses';
     nock('https://api.example.com')
