@@ -13,6 +13,7 @@
  * where it stops being the customer's problem.
  */
 
+import { REQUEST_ID_HEADER, requestIdOf } from '../request-id';
 import { parseRetryAfter } from '../retry-policy';
 import { AgentTransportError } from './errors';
 import type { PeerResponse } from './models';
@@ -84,6 +85,12 @@ export interface JsonResponse {
    * deciding whether to repeat is the caller's.
    */
   retryAfter?: number;
+  /**
+   * The response's `X-Request-Id` header: the id every answer of the control
+   * plane carries, and the one an error built from the answer reports.
+   * Undefined only when no header came back.
+   */
+  requestId?: string;
 }
 
 export interface RequestOptions {
@@ -208,6 +215,7 @@ export async function requestJson(
       status: response.status,
       body: await readJson(response),
       retryAfter: parseRetryAfter(response.headers.get('retry-after')),
+      requestId: requestIdOf(response.headers.get(REQUEST_ID_HEADER)),
     };
     if (
       attempts < 2 &&

@@ -38,6 +38,7 @@ import {
 import { HttpResponse } from './http/types';
 import { retryWithBackoff, validatePointId } from './utils';
 import { OPERATIONS, Operation, backoff } from './retry-policy';
+import { REQUEST_ID_HEADER, requestIdOf } from './request-id';
 import { assertAllowedOptionKeys, optionKeys } from './utils/options';
 import { serializeFilter } from './utils/filter';
 import { chunkPointsByBytes, MAX_REQUEST_BYTES } from './utils/chunking';
@@ -69,16 +70,23 @@ function serverErrorCode(error: unknown): string | undefined {
 }
 
 /**
- * `built`, carrying the server's code from the error it replaces.
+ * `built`, carrying the server's code and request id from the error it replaces.
  *
  * Code that catches a server error and throws another in its place (a more
  * specific class, a clearer message) builds the new one from the same
  * answer, so a branch on `err.code` must see the server's code whichever
- * class it arrives as: `throw carrying(new SchemaNotFoundError(name), error)`.
+ * class it arrives as, and the request id of that answer stays on the error a
+ * caller reports: `throw carrying(new SchemaNotFoundError(name), error)`.
+ * The id is the one HttpClient read from the answer's `X-Request-Id` header
+ * (`error.requestId`).
  */
 function carrying<T extends AetherfyVectorsError>(built: T, from: unknown): T {
   const code = serverErrorCode(from);
   if (code !== undefined) built.code = code;
+  const requestId = (from as { requestId?: unknown } | null)?.requestId;
+  if (typeof requestId === 'string' && requestId !== '') {
+    built.requestId = requestId;
+  }
   return built;
 }
 
@@ -452,7 +460,7 @@ export class AetherfyVectorsClient {
       throw new AetherfyVectorsError(
         `Region discovery returned ${response.status} from ${url}. ` +
           'Check that your API key is valid for the discovery endpoint.',
-        undefined,
+        requestIdOf(response.headers?.[REQUEST_ID_HEADER]),
         response.status
       );
     }

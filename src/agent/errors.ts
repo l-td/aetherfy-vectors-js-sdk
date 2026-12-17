@@ -60,8 +60,8 @@ export const RUN_ID_HEADER = 'X-Aetherfy-Run';
 export const RUN_KEY_HEADER = 'X-Aetherfy-Run-Key';
 
 export class AgentError extends AetherfyVectorsError {
-  constructor(message: string) {
-    super(message);
+  constructor(message: string, requestId?: string) {
+    super(message, requestId);
     this.name = 'AgentError';
     Object.setPrototypeOf(this, AgentError.prototype);
   }
@@ -101,8 +101,8 @@ export class NotRunningOnAgent extends AgentError {
 
 /** Neither the payload file nor the HTTP fallback yielded a payload. */
 export class PayloadUnavailable extends AgentError {
-  constructor(message: string) {
-    super(message);
+  constructor(message: string, requestId?: string) {
+    super(message, requestId);
     this.name = 'PayloadUnavailable';
     Object.setPrototypeOf(this, PayloadUnavailable.prototype);
   }
@@ -133,9 +133,10 @@ export class SpawnError extends AgentError {
       code?: string;
       detail?: Record<string, unknown>;
       retryAfter?: number;
+      requestId?: string;
     } = {}
   ) {
-    super(message);
+    super(message, options.requestId);
     this.name = 'SpawnError';
     this.status = options.status;
     this.code = options.code;
@@ -161,12 +162,14 @@ export class PayloadTooLarge extends SpawnError {
       payloadBytes?: number;
       maxBytes?: number;
       detail?: Record<string, unknown>;
+      requestId?: string;
     } = {}
   ) {
     super(message, {
       status: 413,
       code: RUN_PAYLOAD_TOO_LARGE,
       detail: options.detail,
+      requestId: options.requestId,
     });
     this.name = 'PayloadTooLarge';
     this.payloadBytes = options.payloadBytes;
@@ -213,6 +216,7 @@ export class RunLineFull extends SpawnError {
       limit?: string | null;
       detail?: Record<string, unknown>;
       retryAfter?: number;
+      requestId?: string;
     } = {}
   ) {
     super(message, {
@@ -220,6 +224,7 @@ export class RunLineFull extends SpawnError {
       code: AGENT_RUN_LINE_FULL,
       detail: options.detail,
       retryAfter: options.retryAfter,
+      requestId: options.requestId,
     });
     this.name = 'RunLineFull';
     // Absent and explicitly-null both surface as null, so the two languages
@@ -329,9 +334,10 @@ export class RunReadError extends AgentError {
       code?: string;
       detail?: Record<string, unknown>;
       retryAfter?: number;
+      requestId?: string;
     } = {}
   ) {
-    super(message);
+    super(message, options.requestId);
     this.name = 'RunReadError';
     this.status = options.status;
     this.code = options.code;
@@ -349,8 +355,17 @@ export class RunReadError extends AgentError {
  * with it.
  */
 export class RunNotFound extends RunReadError {
-  constructor(message: string, detail?: Record<string, unknown>) {
-    super(message, { status: 404, code: DEPLOYMENT_NOT_FOUND, detail });
+  constructor(
+    message: string,
+    detail?: Record<string, unknown>,
+    requestId?: string
+  ) {
+    super(message, {
+      status: 404,
+      code: DEPLOYMENT_NOT_FOUND,
+      detail,
+      requestId,
+    });
     this.name = 'RunNotFound';
     Object.setPrototypeOf(this, RunNotFound.prototype);
   }
@@ -380,9 +395,10 @@ export class RunAccessDenied extends RunReadError {
   constructor(
     message: string,
     detail?: Record<string, unknown>,
-    code: string = DEPLOYMENT_ACCESS_DENIED
+    code: string = DEPLOYMENT_ACCESS_DENIED,
+    requestId?: string
   ) {
-    super(message, { status: 403, code, detail });
+    super(message, { status: 403, code, detail, requestId });
     this.name = 'RunAccessDenied';
     Object.setPrototypeOf(this, RunAccessDenied.prototype);
   }
@@ -399,11 +415,16 @@ export class RunAccessDenied extends RunReadError {
  * as something to read rather than as a bare 422 the helper had no shape for.
  */
 export class WaitTimeoutInvalid extends RunReadError {
-  constructor(message: string, detail?: Record<string, unknown>) {
+  constructor(
+    message: string,
+    detail?: Record<string, unknown>,
+    requestId?: string
+  ) {
     super(message, {
       status: 422,
       code: DEPLOYMENT_WAIT_TIMEOUT_INVALID,
       detail,
+      requestId,
     });
     this.name = 'WaitTimeoutInvalid';
     Object.setPrototypeOf(this, WaitTimeoutInvalid.prototype);
@@ -444,9 +465,10 @@ export class RunCancelError extends AgentError {
       code?: string;
       detail?: Record<string, unknown>;
       retryAfter?: number;
+      requestId?: string;
     } = {}
   ) {
-    super(message);
+    super(message, options.requestId);
     this.name = 'RunCancelError';
     this.status = options.status;
     this.code = options.code;
@@ -463,8 +485,17 @@ export class RunCancelError extends AgentError {
  * runs. `Spawn.spawn_id` is always a run's id.
  */
 export class NotARun extends RunCancelError {
-  constructor(message: string, detail?: Record<string, unknown>) {
-    super(message, { status: 409, code: DEPLOYMENT_NOT_A_RUN, detail });
+  constructor(
+    message: string,
+    detail?: Record<string, unknown>,
+    requestId?: string
+  ) {
+    super(message, {
+      status: 409,
+      code: DEPLOYMENT_NOT_A_RUN,
+      detail,
+      requestId,
+    });
     this.name = 'NotARun';
     Object.setPrototypeOf(this, NotARun.prototype);
   }
@@ -544,9 +575,10 @@ export class PeerLookupError extends AgentError {
       code?: string;
       detail?: Record<string, unknown>;
       retryAfter?: number;
+      requestId?: string;
     } = {}
   ) {
-    super(message);
+    super(message, options.requestId);
     this.name = 'PeerLookupError';
     this.status = options.status;
     this.code = options.code;
@@ -565,8 +597,12 @@ export class PeerLookupError extends AgentError {
  * name that was spelled differently when the agent was created.
  */
 export class PeerNotFound extends PeerLookupError {
-  constructor(message: string, detail?: Record<string, unknown>) {
-    super(message, { status: 404, code: AGENT_NOT_FOUND, detail });
+  constructor(
+    message: string,
+    detail?: Record<string, unknown>,
+    requestId?: string
+  ) {
+    super(message, { status: 404, code: AGENT_NOT_FOUND, detail, requestId });
     this.name = 'PeerNotFound';
     Object.setPrototypeOf(this, PeerNotFound.prototype);
   }
@@ -581,8 +617,12 @@ export class PeerNotFound extends PeerLookupError {
  * that serves HTTP.
  */
 export class PeerHasNoUrl extends PeerLookupError {
-  constructor(message: string, detail?: Record<string, unknown>) {
-    super(message, { status: 409, code: PEER_HAS_NO_URL, detail });
+  constructor(
+    message: string,
+    detail?: Record<string, unknown>,
+    requestId?: string
+  ) {
+    super(message, { status: 409, code: PEER_HAS_NO_URL, detail, requestId });
     this.name = 'PeerHasNoUrl';
     Object.setPrototypeOf(this, PeerHasNoUrl.prototype);
   }
@@ -627,9 +667,10 @@ export class MessageError extends AgentError {
       code?: string;
       detail?: Record<string, unknown>;
       retryAfter?: number;
+      requestId?: string;
     } = {}
   ) {
-    super(message);
+    super(message, options.requestId);
     this.name = 'MessageError';
     this.status = options.status;
     this.code = options.code;
@@ -647,8 +688,17 @@ export class MessageTooLarge extends MessageError {
   public readonly messageBytes?: number;
   public readonly maxBytes?: number;
 
-  constructor(message: string, detail?: Record<string, unknown>) {
-    super(message, { status: 413, code: RUN_MESSAGE_TOO_LARGE, detail });
+  constructor(
+    message: string,
+    detail?: Record<string, unknown>,
+    requestId?: string
+  ) {
+    super(message, {
+      status: 413,
+      code: RUN_MESSAGE_TOO_LARGE,
+      detail,
+      requestId,
+    });
     this.name = 'MessageTooLarge';
     this.messageBytes = numberOrUndefined(detail?.message_bytes);
     this.maxBytes = numberOrUndefined(detail?.max_bytes);
@@ -666,13 +716,15 @@ export class MessageRateLimited extends MessageError {
   constructor(
     message: string,
     detail?: Record<string, unknown>,
-    retryAfter?: number
+    retryAfter?: number,
+    requestId?: string
   ) {
     super(message, {
       status: 429,
       code: RUN_MESSAGE_RATE_LIMITED,
       detail,
       retryAfter,
+      requestId,
     });
     this.name = 'MessageRateLimited';
     this.retryAfter = retryAfter;
@@ -688,8 +740,12 @@ export class MailboxFull extends MessageError {
   public readonly unread?: number;
   public readonly maxUnread?: number;
 
-  constructor(message: string, detail?: Record<string, unknown>) {
-    super(message, { status: 429, code: RUN_MAILBOX_FULL, detail });
+  constructor(
+    message: string,
+    detail?: Record<string, unknown>,
+    requestId?: string
+  ) {
+    super(message, { status: 429, code: RUN_MAILBOX_FULL, detail, requestId });
     this.name = 'MailboxFull';
     this.unread = numberOrUndefined(detail?.unread);
     this.maxUnread = numberOrUndefined(detail?.max_unread);
@@ -702,8 +758,17 @@ export class MailboxFull extends MessageError {
  * pass its plan's stored-logs budget. It clears as runs read and end.
  */
 export class MessageStorageFull extends MessageError {
-  constructor(message: string, detail?: Record<string, unknown>) {
-    super(message, { status: 429, code: RUN_MESSAGE_STORAGE_FULL, detail });
+  constructor(
+    message: string,
+    detail?: Record<string, unknown>,
+    requestId?: string
+  ) {
+    super(message, {
+      status: 429,
+      code: RUN_MESSAGE_STORAGE_FULL,
+      detail,
+      requestId,
+    });
     this.name = 'MessageStorageFull';
     Object.setPrototypeOf(this, MessageStorageFull.prototype);
   }
@@ -716,8 +781,17 @@ export class MessageStorageFull extends MessageError {
 export class RecipientEnded extends MessageError {
   public readonly recipientState?: string;
 
-  constructor(message: string, detail?: Record<string, unknown>) {
-    super(message, { status: 409, code: RUN_MESSAGE_RECIPIENT_ENDED, detail });
+  constructor(
+    message: string,
+    detail?: Record<string, unknown>,
+    requestId?: string
+  ) {
+    super(message, {
+      status: 409,
+      code: RUN_MESSAGE_RECIPIENT_ENDED,
+      detail,
+      requestId,
+    });
     this.name = 'RecipientEnded';
     this.recipientState =
       typeof detail?.recipient_state === 'string'
@@ -734,8 +808,17 @@ export class RecipientEnded extends MessageError {
 export class SenderEnded extends MessageError {
   public readonly senderState?: string;
 
-  constructor(message: string, detail?: Record<string, unknown>) {
-    super(message, { status: 409, code: RUN_MESSAGE_SENDER_ENDED, detail });
+  constructor(
+    message: string,
+    detail?: Record<string, unknown>,
+    requestId?: string
+  ) {
+    super(message, {
+      status: 409,
+      code: RUN_MESSAGE_SENDER_ENDED,
+      detail,
+      requestId,
+    });
     this.name = 'SenderEnded';
     this.senderState =
       typeof detail?.sender_state === 'string'

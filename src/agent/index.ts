@@ -388,7 +388,7 @@ export async function payload(): Promise<Record<string, unknown>> {
   const url = `${apiUrl.replace(/\/+$/, '')}/deployments/${encodeURIComponent(
     spawnId
   )}/payload`;
-  const { status, body } = await requestJson('GET', url, {
+  const { status, body, requestId } = await requestJson('GET', url, {
     apiKey,
     userAgent: userAgent(),
     repeatable: true,
@@ -397,13 +397,15 @@ export async function payload(): Promise<Record<string, unknown>> {
     const message = detailOf(body).message;
     throw new PayloadUnavailable(
       `The payload fallback (${url}) answered ${status}: ` +
-        `${typeof message === 'string' ? message : 'no message'}`
+        `${typeof message === 'string' ? message : 'no message'}`,
+      requestId
     );
   }
   const record = asRecord(body);
   if (!record) {
     throw new PayloadUnavailable(
-      `The payload fallback (${url}) answered 200 with a body that is not an object.`
+      `The payload fallback (${url}) answered 200 with a body that is not an object.`,
+      requestId
     );
   }
   return asRecord(record.payload) ?? {};
@@ -580,16 +582,20 @@ async function spawnAs(
   // the run it makes and answers a repeat of the same id with that run, so a
   // spawn whose answer was lost on the way (a timeout after the request left)
   // is sent again safely and never makes a second run.
-  const { status, body, retryAfter } = await requestJson('POST', url, {
-    apiKey,
-    userAgent: userAgent(),
-    body: {
-      child_agent_id: child,
-      payload: spawnPayload ?? {},
-      request_id: randomUUID(),
-    },
-    repeatable: true,
-  });
+  const { status, body, retryAfter, requestId } = await requestJson(
+    'POST',
+    url,
+    {
+      apiKey,
+      userAgent: userAgent(),
+      body: {
+        child_agent_id: child,
+        payload: spawnPayload ?? {},
+        request_id: randomUUID(),
+      },
+      repeatable: true,
+    }
+  );
 
   if (status === 200 || status === 201 || status === 202) {
     const record = asRecord(body);
@@ -597,7 +603,7 @@ async function spawnAs(
       throw new SpawnError(
         `The spawn was accepted with ${status} but the body was not an ` +
           'object, so the run cannot be identified.',
-        { status }
+        { status, requestId }
       );
     }
     // A run waiting in the line has no job yet, and a run that is not waiting
@@ -642,6 +648,7 @@ async function spawnAs(
       payloadBytes: numberOf(detail, 'payload_bytes'),
       maxBytes: numberOf(detail, 'max_bytes'),
       detail,
+      requestId,
     });
   }
   if (status === 429 && code === AGENT_RUN_LINE_FULL) {
@@ -653,9 +660,16 @@ async function spawnAs(
       limit: stringOrNull(detail, 'limit'),
       detail,
       retryAfter,
+      requestId,
     });
   }
-  throw new SpawnError(message, { status, code, detail, retryAfter });
+  throw new SpawnError(message, {
+    status,
+    code,
+    detail,
+    retryAfter,
+    requestId,
+  });
 }
 
 /**
@@ -874,7 +888,7 @@ async function cancelAs(apiKey: string, runId: string): Promise<Cancellation> {
   // REPEATABLE: a second cancel of the same run changes nothing (it answers
   // `stopping` with a count of 0, or `already_finished`), so a cancel whose
   // answer was lost is sent again rather than reported as maybe applied.
-  const { status, body, retryAfter } = await requestJson(
+  const { status, body, retryAfter, requestId } = await requestJson(
     'POST',
     `${runUrl(runId)}/cancel`,
     { apiKey, userAgent: userAgent(), repeatable: true }
@@ -888,7 +902,7 @@ async function cancelAs(apiKey: string, runId: string): Promise<Cancellation> {
       throw new RunCancelError(
         'Cancelling the run answered 200 with a body that has no run and ' +
           'outcome, so what the cancel did is not known.',
-        { status }
+        { status, requestId }
       );
     }
     return {
@@ -913,15 +927,26 @@ async function cancelAs(apiKey: string, runId: string): Promise<Cancellation> {
   // it; the out-of-scope 403 is mapped here and not on a read, because a cancel
   // has one problem to report with it (this key may not cancel that run) and a
   // read has another.
-  const refusal = sharedRunRefusal(status, code, message, detail);
+  const refusal = sharedRunRefusal(status, code, message, detail, requestId);
   if (refusal) throw refusal;
   if (status === 403 && code === AUTH_AGENT_KEY_OUT_OF_SCOPE) {
-    throw new RunAccessDenied(message, detail, AUTH_AGENT_KEY_OUT_OF_SCOPE);
+    throw new RunAccessDenied(
+      message,
+      detail,
+      AUTH_AGENT_KEY_OUT_OF_SCOPE,
+      requestId
+    );
   }
   if (status === 409 && code === DEPLOYMENT_NOT_A_RUN) {
-    throw new NotARun(message, detail);
+    throw new NotARun(message, detail, requestId);
   }
-  throw new RunCancelError(message, { status, code, detail, retryAfter });
+  throw new RunCancelError(message, {
+    status,
+    code,
+    detail,
+    retryAfter,
+    requestId,
+  });
 }
 
 /**
@@ -1203,13 +1228,19 @@ function sharedRunRefusal(
   status: number,
   code: string | undefined,
   message: string,
-  detail: Record<string, unknown>
+  detail: Record<string, unknown>,
+  requestId: string | undefined
 ): RunReadError | undefined {
   if (status === 404 && code === DEPLOYMENT_NOT_FOUND) {
-    return new RunNotFound(message, detail);
+    return new RunNotFound(message, detail, requestId);
   }
   if (status === 403 && code === DEPLOYMENT_ACCESS_DENIED) {
-    return new RunAccessDenied(message, detail);
+    return new RunAccessDenied(
+      message,
+      detail,
+      DEPLOYMENT_ACCESS_DENIED,
+      requestId
+    );
   }
   return undefined;
 }
@@ -1228,12 +1259,16 @@ async function readRun(
   apiKey: string,
   options: { timeoutMs?: number; repeatable?: boolean } = {}
 ): Promise<Run> {
-  const { status, body, retryAfter } = await requestJson('GET', url, {
-    apiKey,
-    userAgent: userAgent(),
-    timeoutMs: options.timeoutMs,
-    repeatable: options.repeatable ?? true,
-  });
+  const { status, body, retryAfter, requestId } = await requestJson(
+    'GET',
+    url,
+    {
+      apiKey,
+      userAgent: userAgent(),
+      timeoutMs: options.timeoutMs,
+      repeatable: options.repeatable ?? true,
+    }
+  );
 
   if (status === 200) {
     const record = asRecord(body);
@@ -1241,7 +1276,7 @@ async function readRun(
       throw new RunReadError(
         'Reading the run answered 200 with a body that is not an object, so ' +
           'there is no run to return.',
-        { status }
+        { status, requestId }
       );
     }
     return runFrom(record);
@@ -1259,12 +1294,18 @@ async function readRun(
   // every route; DEPLOYMENT_NOT_FOUND and DEPLOYMENT_ACCESS_DENIED are what it
   // publishes and promises not to rename. An unrecognised pairing falls through
   // to RunReadError, which reports exactly what arrived.
-  const refusal = sharedRunRefusal(status, code, message, detail);
+  const refusal = sharedRunRefusal(status, code, message, detail, requestId);
   if (refusal) throw refusal;
   if (status === 422 && code === DEPLOYMENT_WAIT_TIMEOUT_INVALID) {
-    throw new WaitTimeoutInvalid(message, detail);
+    throw new WaitTimeoutInvalid(message, detail, requestId);
   }
-  throw new RunReadError(message, { status, code, detail, retryAfter });
+  throw new RunReadError(message, {
+    status,
+    code,
+    detail,
+    retryAfter,
+    requestId,
+  });
 }
 
 /**
@@ -1691,12 +1732,16 @@ async function lookupPeers(
     'AETHERFY_API_KEY',
     'the key a peer lookup authenticates with'
   );
-  const { status, body, retryAfter } = await requestJson('GET', url, {
-    apiKey,
-    userAgent: userAgent(),
-    repeatable: true,
-    refusals: known ? 'none' : 'resource-busy-only',
-  });
+  const { status, body, retryAfter, requestId } = await requestJson(
+    'GET',
+    url,
+    {
+      apiKey,
+      userAgent: userAgent(),
+      repeatable: true,
+      refusals: known ? 'none' : 'resource-busy-only',
+    }
+  );
 
   if (status === 200) {
     const record = asRecord(body);
@@ -1704,7 +1749,7 @@ async function lookupPeers(
       throw new PeerLookupError(
         'The peer lookup answered 200 with a body that is not an object, so ' +
           'there is nothing to return.',
-        { status }
+        { status, requestId }
       );
     }
     return record;
@@ -1718,12 +1763,18 @@ async function lookupPeers(
       : `${what} failed with status ${status}.`;
   const code = typeof detail.code === 'string' ? detail.code : undefined;
   if (status === 404 && code === AGENT_NOT_FOUND) {
-    throw new PeerNotFound(message, detail);
+    throw new PeerNotFound(message, detail, requestId);
   }
   if (status === 409 && code === PEER_HAS_NO_URL) {
-    throw new PeerHasNoUrl(message, detail);
+    throw new PeerHasNoUrl(message, detail, requestId);
   }
-  throw new PeerLookupError(message, { status, code, detail, retryAfter });
+  throw new PeerLookupError(message, {
+    status,
+    code,
+    detail,
+    retryAfter,
+    requestId,
+  });
 }
 
 // --- MESSAGES BETWEEN RUNNING AGENTS -----------------------------------------
@@ -1864,7 +1915,7 @@ async function sendAs(
       throw new MessageError(
         `The message was accepted with ${answer.status} but the answer names ` +
           'no message and recipient.',
-        { status: answer.status }
+        { status: answer.status, requestId: answer.requestId }
       );
     }
     return {
@@ -1882,6 +1933,7 @@ async function sendAs(
     answer.status,
     answer.body,
     answer.retryAfter,
+    answer.requestId,
     'Sending the message'
   );
 }
@@ -1985,6 +2037,7 @@ async function receiveOnce(
         answer.status,
         answer.body,
         answer.retryAfter,
+        answer.requestId,
         'Receiving a message'
       );
     }
@@ -2100,6 +2153,7 @@ async function* messagesAs(
         answer.status,
         answer.body,
         answer.retryAfter,
+        answer.requestId,
         'Reading the mailbox'
       );
     }
@@ -2168,6 +2222,7 @@ function messageRefusal(
   status: number,
   body: unknown,
   retryAfter: number | undefined,
+  requestId: string | undefined,
   doing: string
 ): AgentError {
   const detail = detailOf(body);
@@ -2175,27 +2230,38 @@ function messageRefusal(
     (typeof detail.message === 'string' && detail.message) ||
     `${doing} failed with status ${status}.`;
   const code = typeof detail.code === 'string' ? detail.code : undefined;
-  const shared = sharedRunRefusal(status, code, message, detail);
+  const shared = sharedRunRefusal(status, code, message, detail, requestId);
   if (shared) return shared;
   if (status === 403 && code === AUTH_AGENT_KEY_OUT_OF_SCOPE) {
-    return new RunAccessDenied(message, detail, AUTH_AGENT_KEY_OUT_OF_SCOPE);
+    return new RunAccessDenied(
+      message,
+      detail,
+      AUTH_AGENT_KEY_OUT_OF_SCOPE,
+      requestId
+    );
   }
   if (status === 413 && code === RUN_MESSAGE_TOO_LARGE) {
-    return new MessageTooLarge(message, detail);
+    return new MessageTooLarge(message, detail, requestId);
   }
   if (status === 429 && code === RUN_MESSAGE_RATE_LIMITED) {
-    return new MessageRateLimited(message, detail, retryAfter);
+    return new MessageRateLimited(message, detail, retryAfter, requestId);
   }
   if (status === 429 && code === RUN_MAILBOX_FULL)
-    return new MailboxFull(message, detail);
+    return new MailboxFull(message, detail, requestId);
   if (status === 429 && code === RUN_MESSAGE_STORAGE_FULL) {
-    return new MessageStorageFull(message, detail);
+    return new MessageStorageFull(message, detail, requestId);
   }
   if (status === 409 && code === RUN_MESSAGE_RECIPIENT_ENDED) {
-    return new RecipientEnded(message, detail);
+    return new RecipientEnded(message, detail, requestId);
   }
   if (status === 409 && code === RUN_MESSAGE_SENDER_ENDED) {
-    return new SenderEnded(message, detail);
+    return new SenderEnded(message, detail, requestId);
   }
-  return new MessageError(message, { status, code, detail, retryAfter });
+  return new MessageError(message, {
+    status,
+    code,
+    detail,
+    retryAfter,
+    requestId,
+  });
 }

@@ -32,6 +32,7 @@ const WATCHED = Symbol('aetherfy.watchedSocket');
 const CONNECTED = Symbol('aetherfy.connectedSocket');
 
 import { SDK_VERSION } from '../version';
+import { REQUEST_ID_HEADER, requestIdOf } from '../request-id';
 import { parseRetryAfter } from '../retry-policy';
 import { assertAllowedOptionKeys, optionKeys } from '../utils/options';
 
@@ -442,7 +443,7 @@ export class HttpClient {
       status,
       statusText,
       responseData,
-      requestId: responseData?.requestId,
+      requestId: requestIdOf(headers?.[REQUEST_ID_HEADER]),
       ...(retryAfter !== undefined ? { retryAfter } : {}),
     });
     return error;

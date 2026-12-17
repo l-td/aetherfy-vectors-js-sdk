@@ -19,7 +19,16 @@ export class AetherfyVectorsError extends Error {
    * having to thread `code` through every subclass constructor.
    */
   public code?: string;
-  public readonly requestId?: string;
+  /**
+   * The `X-Request-Id` header of the answer this error was built from: the id
+   * to quote when contacting support. Undefined when there was no answer (a
+   * connection that failed, a timeout).
+   *
+   * Set once by `createErrorFromResponse`, for every subclass, like `code`
+   * above: not declared readonly for the same reason, so a subclass whose
+   * constructor takes no request id still reports it.
+   */
+  public requestId?: string;
   public readonly statusCode?: number;
   public readonly details?: Record<string, unknown>;
 
@@ -856,8 +865,12 @@ export function createErrorFromResponse(
   // Stamp `code` on every error we build so clients can switch on
   // `err.code === 'X'` symmetrically with the Python SDK, regardless of
   // which concrete subclass we picked below.
+  //
+  // The request id is stamped the same way, so every subclass reports the
+  // answer's id whether or not its constructor takes one.
   const stamp = (err: AetherfyVectorsError): AetherfyVectorsError => {
     err.code = errorCode;
+    if (requestId !== undefined) err.requestId = requestId;
     return err;
   };
 
