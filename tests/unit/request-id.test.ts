@@ -279,15 +279,17 @@ describe('the vector client', () => {
   });
 
   it('a request that got no answer has no id', async () => {
-    nock('https://api.example.com')
-      .get('/x')
-      .replyWithError(
+    const http = new HttpClient({ enableConnectionPooling: false });
+    (
+      http as unknown as {
+        axiosInstance: { request: () => Promise<unknown> };
+      }
+    ).axiosInstance.request = () =>
+      Promise.reject(
         Object.assign(new Error('socket hang up'), { code: 'ECONNRESET' })
       );
 
-    const error = await new HttpClient({ enableConnectionPooling: false })
-      .get('https://api.example.com/x')
-      .catch(e => e);
+    const error = await http.get('https://api.example.com/x').catch(e => e);
 
     expect(error.message).toContain('Network error');
     expect(error.requestId).toBeUndefined();
